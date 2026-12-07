@@ -673,6 +673,225 @@ $this->assertMailHasNoAttachments();
   $this->assertMailHasNoAttachments();
   ```
 
+## Asserting HTTP Requests
+
+Fake outbound HTTP calls so tests never touch the network. `fakeHttp()` intercepts `request()`, `stream()`, and `download()` on every `Http` instance — requests are recorded and stubbed responses returned.
+
+```php
+$this->fakeHttp();
+$this->assertRequestSent();
+$this->assertRequestSentTo();
+$this->assertRequestSentTimes();
+$this->assertNothingSent();
+```
+
+Map URL patterns to stubs via `Http::fakeResponse()`, a string body, or a callable receiving the request. Patterns match by exact URL, `*` glob, or substring:
+
+```php
+use Lightpack\Http\Http;
+
+$this->fakeHttp([
+    'api.example1.com/*' => Http::fakeResponse(['id' => 'abc'], 201),
+    'api.example2.com'   => 'OK',
+    '*'                  => fn ($request) => Http::fakeResponse($request['data']),
+]);
+
+(new Http)->post('https://api.example.com/emails', ['to' => 'x@y.z']);
+
+$this->assertRequestSent();
+$this->assertRequestSentTo('api.example.com');
+$this->assertRequestSentTimes(1);
+```
+
+Calling `fakeHttp()` with no arguments stubs every request with a `200` empty body. Fakes are cleared automatically between tests; `Http::clearFakes()` restores real requests manually.
+
+Use `Http::recordedRequests()` for assertions beyond the helpers — each entry carries `method`, `url`, `data`, and `headers`.
+
+- **assertRequestSent()**
+  
+  Asserts that at least one outbound HTTP request was made.
+
+  ```php
+  $this->request('POST', '/checkout', ['item_id' => 9]);
+  $this->assertRequestSent();
+  ```
+
+- **assertRequestSentTo()**
+  
+  Asserts that a recorded request URL contains the given text.
+
+  ```php
+  $this->request('POST', '/checkout', ['item_id' => 9]);
+  $this->assertRequestSentTo('api.stripe.com');
+  ```
+
+- **assertRequestSentTimes()**
+  
+  Asserts that an exact number of outbound requests were made.
+
+  ```php
+  $this->request('POST', '/checkout', ['item_id' => 9]);
+  $this->assertRequestSentTimes(2);
+  ```
+
+- **assertNothingSent()**
+  
+  Asserts that no outbound requests were made.
+
+  ```php
+  $this->request('GET', '/products');
+  $this->assertNothingSent();
+  ```
+
+## Asserting Jobs
+
+Fake the job engine so `dispatch()` records jobs instead of executing them.
+
+```php
+$this->fakeJobs();
+$this->assertJobDispatched();
+$this->assertJobNotDispatched();
+$this->assertJobDispatchedWith();
+$this->assertJobCount();
+$this->assertNoJobsDispatched();
+```
+
+Each dispatch is recorded with its handler, payload, delay, and queue:
+
+```php
+$this->fakeJobs();
+
+app(RegisterUserAction::class)->run();
+
+$this->assertJobDispatched(SendWelcomeMailJob::class);
+$this->assertJobDispatchedWith(SendWelcomeMailJob::class, ['user_id' => 42]);
+$this->assertJobNotDispatched(DangerJob::class);
+```
+
+Alternatively set `JOB_ENGINE=fake` in `phpunit.xml` to fake jobs for the whole suite. `fakeJobs()` returns the `FakeEngine`; its `dispatched()` exposes raw entries (`handler`, `payload`, `delay`, `queue`) for assertions beyond the helpers. To test what a job actually does, call `run()` on it directly — faking only records the dispatch.
+
+- **assertJobDispatched()**
+  
+  Asserts that the job was dispatched at least once.
+
+  ```php
+  $this->request('POST', '/register', ['email' => 'new@example.com']);
+  $this->assertJobDispatched(SendWelcomeMailJob::class);
+  ```
+
+- **assertJobNotDispatched()**
+  
+  Asserts that the job was never dispatched.
+
+  ```php
+  $this->request('POST', '/register', ['email' => 'new@example.com']);
+  $this->assertJobNotDispatched(DeleteUserJob::class);
+  ```
+
+- **assertJobDispatchedWith()**
+  
+  Asserts that a dispatch carried (at least) the given payload keys.
+
+  ```php
+  $this->request('POST', '/register', ['email' => 'new@example.com']);
+  $this->assertJobDispatchedWith(SendWelcomeMailJob::class, ['user_id' => 42]);
+  ```
+
+- **assertJobCount()**
+  
+  Asserts that an exact number of jobs were dispatched.
+
+  ```php
+  $this->request('POST', '/invite-team', ['emails' => ['a@x.com', 'b@x.com']]);
+  $this->assertJobCount(2);
+  ```
+
+- **assertNoJobsDispatched()**
+  
+  Asserts that no jobs were dispatched.
+
+  ```php
+  $this->request('GET', '/products');
+  $this->assertNoJobsDispatched();
+  ```
+
+## Asserting AI
+
+Swap the AI provider for a scripted `Fake` — no API calls are made. Call `fakeAi()` before the code under test resolves `ai()`. Scripted responses are consumed in order; the last response repeats once the script is exhausted.
+
+```php
+$this->fakeAi();
+$this->assertAiCalled();
+$this->assertAiPromptContains();
+$this->assertToolCalled();
+$this->assertToolNotCalled();
+$this->assertToolCalledWith();
+```
+
+To simulate a tool call, script the tool-decision JSON first, then the final answer:
+
+```php
+$fake = $this->fakeAi([
+    '{"tool": "get_weather", "params": {"city": "Paris"}}',
+    'Sunny in Paris.',
+]);
+
+app(WeatherAgent::class)->run();
+
+$this->assertAiCalled();
+$this->assertAiPromptContains('Paris');
+$this->assertToolCalled('get_weather');
+$this->assertToolCalledWith('get_weather', ['city' => 'Paris']);
+$this->assertToolNotCalled('send_email');
+```
+
+`fakeAi()` returns the `Fake` provider: `requests()` exposes recorded calls and `respondWith()` re-scripts responses mid-test. `embed()` returns deterministic vectors, so `embed()` + `similar()` flows work end to end.
+
+- **assertAiCalled()**
+  
+  Asserts that at least one AI request was made.
+
+  ```php
+  $this->request('POST', '/chat', ['message' => 'Hello']);
+  $this->assertAiCalled();
+  ```
+
+- **assertAiPromptContains()**
+  
+  Asserts that some recorded AI request contained the given text.
+
+  ```php
+  $this->request('POST', '/chat', ['message' => 'Summarize this doc']);
+  $this->assertAiPromptContains('Summarize');
+  ```
+
+- **assertToolCalled()**
+  
+  Asserts that the tool was invoked.
+
+  ```php
+  $this->request('POST', '/agent', ['task' => 'weather in Paris']);
+  $this->assertToolCalled('get_weather');
+  ```
+
+- **assertToolNotCalled()**
+  
+  Asserts that the tool was never invoked.
+
+  ```php
+  $this->request('POST', '/agent', ['task' => 'weather in Paris']);
+  $this->assertToolNotCalled('send_email');
+  ```
+
+- **assertToolCalledWith()**
+  
+  Asserts that a tool call carried (at least) the given params.
+
+  ```php
+  $this->request('POST', '/agent', ['task' => 'weather in Paris']);
+  $this->assertToolCalledWith('get_weather', ['city' => 'Paris']);
+  ```
+
 ## Database Testing
 
 For tests that interact with the database, use the `DatabaseTrait` to automatically manage migrations and transactions.
