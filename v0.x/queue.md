@@ -17,6 +17,7 @@ Although `Lightpack` will solve background jobs processing needs for most of the
 - **redis:** High-performance, production-grade queue (sorted sets, atomic ops, delayed jobs)
 - **sync:** Executes jobs immediately (for synchronous execution)
 - **null:** Discards jobs (for tests/dev)
+- **fake:** Records dispatched jobs without executing them (for tests)
 
 You can switch the queue engine by altering `JOB_ENGINE` key in **.env** file.
 

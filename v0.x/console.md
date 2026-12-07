@@ -18,6 +18,28 @@ php console create:controller Product
 
 The console CLI provides a comprehensive set of commands for code generation, database management, job processing, application utilities, and more. Each command is described below with usage examples and options.
 
+### Discovery
+
+#### list
+List all registered console commands with their descriptions and usage signatures.
+
+```cli
+php console list
+```
+
+Running `php console` with no arguments is equivalent to `php console list`.
+
+#### route:list
+Display all routes registered by your application — method, URI, action, name, and filters.
+
+```cli
+php console route:list
+```
+
+Shows the routes as resolved at runtime: group prefixes are applied, group and route filters are merged, and host-prefixed URIs appear in the `URI` column.
+
+---
+
 ### Code Generators
 
 #### create:config
